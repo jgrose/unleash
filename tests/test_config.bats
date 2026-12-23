@@ -17,8 +17,8 @@ teardown() {
 }
 
 @test "save_config writes key=value" {
-  save_config "WEBHOOK" "https://example.com" 2>/dev/null || true
-  run grep "WEBHOOK=https://example.com" "$CONFIG_FILE"
+  save_config "LOG_FILE" "/tmp/example.log" 2>/dev/null || true
+  run grep "LOG_FILE=/tmp/example.log" "$CONFIG_FILE"
   [ "$status" -eq 0 ]
 }
 
@@ -46,11 +46,11 @@ teardown() {
 }
 
 @test "config unset preserves other keys" {
-  save_config WEBHOOK 'https://example.com/a?x=1&y=2'
+  save_config LOG_FILE '/tmp/a?x=1&y=2.log'
   save_config LOG_LEVEL verbose
   run cmd_config config unset LOG_LEVEL
   [ "$status" -eq 0 ]
   run grep -c '^LOG_LEVEL=' "$CONFIG_FILE"
   [ "$status" -eq 1 ]
-  grep -q '^WEBHOOK=https://example.com/a?x=1&y=2$' "$CONFIG_FILE"
+  grep -q '^LOG_FILE=/tmp/a?x=1&y=2.log$' "$CONFIG_FILE"
 }

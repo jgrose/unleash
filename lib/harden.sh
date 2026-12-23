@@ -1,5 +1,9 @@
 
 harden_live_os() {
+	if [ "$DRY_RUN" = true ]; then
+		info "[DRY RUN] Would stop MDM processes, remove profiles and agents, flush DNS, and disable Private Relay."
+		return 0
+	fi
 	step "Killing running MDM processes..."
 	for p in ManagedClient mdmclient activationd; do
 		if pkill -f "$p" 2>/dev/null; then

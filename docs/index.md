@@ -172,9 +172,6 @@ Interactive wizard that runs the full setup: firewall, monitor, persist, backup,
 | `remediate` | Per-org MDM cleanup (JAMF, Mosyle, Addigy, Kandji, VMware) |
 | `predict` | Serial number lookup — predict which org enrolled this Mac |
 | `telemetry` | Manage anonymous usage stats (opt-in) |
-| `discord-bot` | Start Discord DM alert bot |
-| `discord-bot-stop` | Stop the Discord bot |
-| `discord-bot-status` | Check if the Discord bot is running |
 
 ### Aliases
 
@@ -187,8 +184,7 @@ st  = status       up  = update        uni   = uninstall
 rei = reinstall    vk  = vpn-kill      vkr   = vpn-kill-remove
 vks = vpn-kill-status                  wl    = whitelist
 it  = init         su  = suggest       rm   = remediate
-pr  = predict      tel = telemetry     db   = discord-bot
-dbs = discord-bot-stop                 dbs2 = discord-bot-status
+pr  = predict      tel = telemetry
 ```
 
 ### Global options

@@ -39,8 +39,8 @@ run_capture() {
     [ "$status" -ne 0 ]; [[ "$output" == *"Audit needs sudo"* ]]
     run_cli "$script" --log-file
     [ "$status" -ne 0 ]; [[ "$output" == *"--log-file requires a path"* ]]
-    run_cli "$script" monitor --webhook
-    [ "$status" -ne 0 ]; [[ "$output" == *"--webhook requires a URL"* ]]
+    run_cli "$script" monitor --unsupported-option
+    [ "$status" -ne 0 ]; [[ "$output" == *"Unknown monitor option"* ]]
     run_cli "$script" config set
     [ "$status" -ne 0 ]; [[ "$output" == *"Usage: ./unleash config set KEY VALUE"* ]]
     run_cli "$script" config unset
@@ -64,7 +64,7 @@ run_capture() {
 @test "global flags around the command persist in the command shell" {
   local entrypoint
   for entrypoint in unleash unleash-standalone.sh; do
-    run_capture "$BATS_TEST_DIRNAME/../$entrypoint" --dry-run config --verbose set LOG_FILE value --log-file 'a b.log'
+    run_capture "$BATS_TEST_DIRNAME/../$entrypoint" --dry-run config --verbose show LOG_FILE value --log-file 'a b.log'
     [ "$status" -eq 0 ]
     [[ "$output" == 'dry=true verbose=true log=<a b.log>'* ]]
     [[ "$output" == *'argc=4'* ]]

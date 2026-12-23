@@ -6,6 +6,9 @@ setup() {
   load '../lib/monitor.sh'
   TEST_DIR=$(mktemp -d)
   SCRIPT_PATH="$TEST_DIR/unleash"
+  printf '#!/bin/bash\nexit 0\n' > "$SCRIPT_PATH"
+  STANDALONE_BUILD=true
+  chown() { [ "$1" = -R ] || [ "$1" = 0:0 ]; }
 }
 
 teardown() {
@@ -56,4 +59,22 @@ teardown() {
   function is_root() { false; }
   run monitor_mdm 2>/dev/null || true
   [ "$status" -ne 0 ]
+}
+
+@test "monitor rejects unsupported options before starting any background work" {
+  local entrypoint
+  for entrypoint in unleash unleash-standalone.sh; do
+    local script="$BATS_TEST_DIRNAME/../$entrypoint"
+    local definitions="$BATS_TEST_TMPDIR/functions"
+    sed '/^main "\$@"$/d' "$script" > "$definitions"
+    run bash -u -c '
+      source "$1"
+      load_config() { :; }
+      monitor_mdm() { echo MONITOR_STARTED; return 97; }
+      main monitor --unsupported-option
+    ' "$script" "$definitions"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"Unknown monitor option"* ]]
+    [[ "$output" != *MONITOR_STARTED* ]]
+  done
 }

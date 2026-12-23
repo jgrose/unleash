@@ -98,6 +98,16 @@ sudo ./unleash persist
 
 Installs a LaunchDaemon at `/Library/LaunchDaemons/com.unleash.heal.plist` that runs `unleash heal` on every boot and every 24 hours after that. Logs go to `/var/log/unleash-heal.log`.
 
+The daemon runs a root-owned copy of the script and its libraries under
+`/Library/Application Support/Unleash/`. Editing or moving the original checkout
+does not change that installed copy. After updating Unleash, run `persist` again
+(and `monitor-install` if used), then reboot to activate the refreshed daemons.
+Recovery installations use the target Mac's boot-time path, without `/Volumes/...`.
+
+`--dry-run` previews changes without installing daemons, changing configuration,
+or writing log files. The `test harden`, `test firewall`, and `test whitelist`
+previews also leave system state untouched.
+
 Use this before a macOS upgrade. When the update finishes and reboots, heal runs automatically and re-applies anything the update reset.
 
 ### unpersist — Remove auto-heal

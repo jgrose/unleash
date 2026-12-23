@@ -132,10 +132,8 @@ sudo ./unleash check
 ### `monitor`
 Daemon em segundo plano que verifica o estado do MDM a cada 5 minutos.
 Envia uma notificação do macOS se o MDM tentar re-registrar.
-Suporta `--webhook` opcional para alertas no Discord.
 ```bash
 sudo ./unleash monitor
-sudo ./unleash monitor --webhook https://discord.com/api/webhooks/...
 ```
 
 ### `history`
@@ -288,23 +286,6 @@ sudo ./unleash report --json
 Executa um fluxo de bypass simulado. Nenhuma alteração real é feita.
 ```bash
 ./unleash demo
-```
-
----
-
-## Bot do Discord
-
-| Comando | Descrição |
-|---------|-----------|
-| `discord-bot` | Inicia o bot de alertas do Discord |
-| `discord-bot-stop` | Para o bot do Discord |
-| `discord-bot-status` | Verifica se o bot do Discord está rodando |
-
-Envia DMs no Discord quando atividade MDM é detectada.
-```bash
-sudo ./unleash discord-bot <token> <userId>
-sudo ./unleash discord-bot-status
-sudo ./unleash discord-bot-stop
 ```
 
 ---

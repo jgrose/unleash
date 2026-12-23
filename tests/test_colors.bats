@@ -51,8 +51,10 @@ teardown() {
 @test "diagnostics use stderr without contaminating helper return values" {
   local source_file
   for source_file in lib/colors.sh unleash-standalone.sh; do
+    local definitions="$BATS_TEST_TMPDIR/log-functions"
+    sed '/^error_exit()/,$d' "$BATS_TEST_DIRNAME/../$source_file" > "$definitions"
     run --separate-stderr bash -u -c '
-      source <(sed "/^error_exit()/,\$d" "$1")
+      source "$1"
       volume_path() {
         log INFO "Locating Data volume"
         log OK "Data volume found"
@@ -60,7 +62,7 @@ teardown() {
       }
       result=$(volume_path)
       printf "%s\n" "$result"
-    ' bash "$BATS_TEST_DIRNAME/../$source_file"
+    ' bash "$definitions"
 
     [ "$status" -eq 0 ]
     [ "$output" = "/Volumes/Work Data" ]
@@ -76,4 +78,11 @@ teardown() {
 
   [ -z "$result" ]
   grep -q 'Review the selected volume' "$TEST_LOG"
+}
+
+@test "dry-run diagnostics do not write a configured log file" {
+  LOG_FILE="$TEST_LOG"
+  DRY_RUN=true
+  log INFO 'preview only'
+  [ ! -s "$TEST_LOG" ]
 }

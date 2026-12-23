@@ -34,7 +34,7 @@ log() {
   ts=$(date '+%H:%M:%S')
   echo -e "${color}[${label}]${NC} ${msg}" >&2
 
-  if [ -n "$LOG_FILE" ]; then
+  if [ -n "$LOG_FILE" ] && [ "$DRY_RUN" != true ]; then
     echo "[${ts}] [${label}] ${msg}" >> "$LOG_FILE" 2>/dev/null || true
   fi
 }
@@ -110,7 +110,7 @@ prompt_default() {
   local value
   read -r -p "${CYAN}${prompt_text}${NC} (default '${default}'): " value
   value="${value:=$default}"
-  eval "$var_name=\"$value\""
+  printf -v "$var_name" '%s' "$value"
 }
 
 confirm() {

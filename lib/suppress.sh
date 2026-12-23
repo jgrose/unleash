@@ -266,6 +266,7 @@ full_bypass_mode() {
 	echo -e "${GRN}      MDM Bypass Complete                     ${NC}"
 	echo -e "${GRN}============================================${NC}"
 	echo ""
-	echo -e "${CYAN}Login:${NC} ${YEL}$username${NC} / ${YEL}$passw${NC}"
+	echo -e "${CYAN}Login:${NC} ${YEL}$username${NC}"
+	info "Use the password entered above. Remove this temporary account when it is no longer needed."
 	echo -e "${YEL}After macOS update: re-run. Never 'profiles renew'.${NC}"
 }

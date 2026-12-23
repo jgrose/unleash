@@ -40,7 +40,7 @@ log() {
   ts=$(date '+%H:%M:%S')
   echo -e "${color}[${label}]${NC} ${msg}" >&2
 
-  if [ -n "$LOG_FILE" ]; then
+  if [ -n "$LOG_FILE" ] && [ "$DRY_RUN" != true ]; then
     echo "[${ts}] [${label}] ${msg}" >> "$LOG_FILE" 2>/dev/null || true
   fi
 }
@@ -116,7 +116,7 @@ prompt_default() {
   local value
   read -r -p "${CYAN}${prompt_text}${NC} (default '${default}'): " value
   value="${value:=$default}"
-  eval "$var_name=\"$value\""
+  printf -v "$var_name" '%s' "$value"
 }
 
 confirm() {
@@ -135,7 +135,6 @@ load_config() {
     key="${key// /}"
     [ -z "$key" ] && continue
     case "$key" in
-      WEBHOOK) DISCORD_WEBHOOK="$value" ;;
       LOG_LEVEL) [ "$value" = "verbose" ] && VERBOSE=true ;;
       LOG_FILE) LOG_FILE="$value" ;;
     esac
@@ -185,7 +184,7 @@ cmd_config() {
       local value="${4:-}"
       [ -z "$key" ] || [ -z "$value" ] && {
         info "Usage: ./unleash config set KEY VALUE"
-        info "Keys: WEBHOOK, LOG_LEVEL (verbose), LOG_FILE"
+        info "Keys: LOG_LEVEL (verbose), LOG_FILE"
         return 1
       }
       save_config "$key" "$value"
@@ -333,7 +332,7 @@ prompt_username() {
 		read -r -p "Username (default 'Apple'): " value
 		value="${value:=Apple}"
 		if msg=$(validate_username "$value"); then
-			eval "$var_name=\"$value\""
+			printf -v "$var_name" '%s' "$value"
 			return 0
 		else
 			warn "$msg"
@@ -345,10 +344,15 @@ prompt_password() {
 	local var_name="$1"
 	local value
 	while true; do
-		read -r -p "Password (default '1234'): " value
+		if [ -t 0 ]; then
+			read -r -s -p "Password (default '1234'): " value
+			printf '\n' >&2
+		else
+			read -r value
+		fi
 		value="${value:=1234}"
 		if msg=$(validate_password "$value"); then
-			eval "$var_name=\"$value\""
+			printf -v "$var_name" '%s' "$value"
 			return 0
 		else
 			warn "$msg"
@@ -377,6 +381,21 @@ find_available_uid() {
 		uid=$((uid + 1))
 	done
 	echo 501
+}
+
+hide_user() {
+	local node="$1"
+	local data_mount="$2"
+	local username="$3"
+
+	info "Hiding user account: $username"
+
+	check_user_exists "$node" "$username" || error_exit "Could not find user '$username'"
+
+	dscl -f "$node" localhost -create "/Local/Default/Users/$username" IsHidden "1" 2>/dev/null
+
+	chflags hidden "$data_mount/Users/$username"
+	success "User '$username' hidden"
 }
 
 delete_user() {
@@ -412,21 +431,6 @@ create_admin_user() {
 
 	mkdir -p "$data_mount/Users/$username"
 	success "Admin '$username' created (UID $uid)"
-}
-
-hide_user() {
-	local node="$1"
-	local data_mount="$2"
-	local username="$3"
-
-	info "Hiding user account: $username"
-
-	check_user_exists "$node" "$username" || error_exit "Could not find user '$username'"
-
-	dscl -f "$node" localhost -create "/Local/Default/Users/$username" IsHidden "1" 2>/dev/null
-
-	chflags hidden "$data_mount/Users/$username"
-	success "User '$username' hidden"
 }
 
 add_to_filevault() {
@@ -705,7 +709,8 @@ full_bypass_mode() {
 	echo -e "${GRN}      MDM Bypass Complete                     ${NC}"
 	echo -e "${GRN}============================================${NC}"
 	echo ""
-	echo -e "${CYAN}Login:${NC} ${YEL}$username${NC} / ${YEL}$passw${NC}"
+	echo -e "${CYAN}Login:${NC} ${YEL}$username${NC}"
+	info "Use the password entered above. Remove this temporary account when it is no longer needed."
 	echo -e "${YEL}After macOS update: re-run. Never 'profiles renew'.${NC}"
 }
 
@@ -739,7 +744,7 @@ backup_state() {
 	local cfg_src="$data_mount/private/var/db/ConfigurationProfiles/Settings"
 	if [ -d "$cfg_src" ]; then
 		mkdir -p "$BACKUP_DIR/ConfigurationProfiles"
-		cp -r "$cfg_src/"* "$BACKUP_DIR/ConfigurationProfiles/" 2>/dev/null || true
+		cp -Rp "$cfg_src/." "$BACKUP_DIR/ConfigurationProfiles/" || return 1
 		success "config profiles saved"
 	fi
 
@@ -780,7 +785,7 @@ restore_state() {
 	if [ -d "$BACKUP_DIR/ConfigurationProfiles" ]; then
 		local cfg="$data_mount/private/var/db/ConfigurationProfiles/Settings"
 		mkdir -p "$cfg"
-		cp -r "$BACKUP_DIR/ConfigurationProfiles/"* "$cfg/" 2>/dev/null || true
+		cp -Rp "$BACKUP_DIR/ConfigurationProfiles/." "$cfg/" || return 1
 		success "config profiles restored"
 	fi
 
@@ -1045,11 +1050,48 @@ deep_status_json() {
 }
 
 _launchd_script_path() {
-  local script_path="${SCRIPT_PATH:-}"
-  if [ -z "$script_path" ]; then
-    script_path="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+  local root="${1:-}" path
+  local install_dir="${root}/Library/Application Support/Unleash"
+  local script_path="${SCRIPT_PATH:-$0}"
+  # The system Library is trusted; refuse symlinks below it before writing.
+  for path in "${root}/Library" "${root}/Library/Application Support" "$install_dir"; do
+    [ ! -L "$path" ] || error_exit "Refusing symlinked installation path: $path"
+  done
+  mkdir -p "$install_dir" || return 1
+  chown 0:0 "$install_dir" && chmod 755 "$install_dir" || return 1
+
+  local runtime
+  runtime=$(mktemp -d "$install_dir/runtime.XXXXXX") || return 1
+  if ! cp "$script_path" "$runtime/unleash"; then
+    rm -rf "$runtime"
+    return 1
   fi
-  printf '%s' "$script_path" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'
+  if [ "${STANDALONE_BUILD:-false}" != true ]; then
+    local lib_dir="${LIB_DIR:-$(dirname "$script_path")/lib}"
+    mkdir "$runtime/lib" || { rm -rf "$runtime"; return 1; }
+    for path in "$lib_dir/"*.sh; do
+      # Copy file contents, never install links back into a user-writable tree.
+      cp "$path" "$runtime/lib/$(basename "$path")" || { rm -rf "$runtime"; return 1; }
+    done
+    if ! chmod 755 "$runtime/lib" || ! chmod 644 "$runtime/lib/"*.sh; then
+      rm -rf "$runtime"
+      return 1
+    fi
+  fi
+  if ! chown -R 0:0 "$runtime" || ! chmod 755 "$runtime" "$runtime/unleash"; then
+    rm -rf "$runtime"
+    return 1
+  fi
+  # A Recovery target's mount prefix must not appear in the boot-time path.
+  printf '/Library/Application Support/Unleash/%s/unleash' "${runtime##*/}"
+}
+
+_remove_launchd_runtime() {
+  local root="${1:-}"
+  if [ ! -e "$root/Library/LaunchDaemons/com.unleash.heal.plist" ] \
+    && [ ! -e "$root/Library/LaunchDaemons/com.unleash.monitor.plist" ]; then
+    rm -rf "$root/Library/Application Support/Unleash"
+  fi
 }
 
 
@@ -1128,7 +1170,7 @@ install_persist_launchdaemon() {
 	root="$(_persist_mount_root "$data_mount")"
 
 	local unleash_src
-	unleash_src=$(_launchd_script_path)
+	unleash_src=$(_launchd_script_path "$root") || return 1
 
 	step "Installing LaunchDaemon for boot-time persistence..."
 
@@ -1166,11 +1208,11 @@ install_persist_launchdaemon() {
 	</plist>
 	PLIST
 
-	chmod 644 "$plist_path"
+	chown 0:0 "$plist_path" && chmod 644 "$plist_path" || return 1
 	success "LaunchDaemon written to $plist_path"
 
 	step "Loading LaunchDaemon..."
-	if command -v launchctl &>/dev/null; then
+	if [ -z "$root" ] && command -v launchctl &>/dev/null; then
 		if launchctl load "$plist_path" 2>/dev/null; then
 			success "LaunchDaemon loaded (will run on next boot)"
 		else
@@ -1193,6 +1235,7 @@ remove_persist_launchdaemon() {
 			launchctl unload "$plist_path" 2>/dev/null || true
 		fi
 		rm -f "$plist_path"
+		_remove_launchd_runtime "$root"
 		success "LaunchDaemon removed"
 	else
 		info "No Unleash LaunchDaemon installed"
@@ -1223,6 +1266,10 @@ pf_backup_conf() {
 }
 
 install_pf_mdm_block() {
+	if [ "$DRY_RUN" = true ]; then
+		info "[DRY RUN] Would install and load the Apple IP firewall block."
+		return 0
+	fi
 	local data_mount="$1"
 	local root=""
 	[ -n "$data_mount" ] && root="$data_mount"
@@ -1293,6 +1340,10 @@ ANCHOR
 }
 
 remove_pf_mdm_block() {
+	if [ "$DRY_RUN" = true ]; then
+		info "[DRY RUN] Would remove the Unleash firewall block."
+		return 0
+	fi
 	local data_mount="$1"
 	local root=""
 	[ -n "$data_mount" ] && root="$data_mount"
@@ -1345,6 +1396,10 @@ pf_status() {
 
 
 harden_live_os() {
+	if [ "$DRY_RUN" = true ]; then
+		info "[DRY RUN] Would stop MDM processes, remove profiles and agents, flush DNS, and disable Private Relay."
+		return 0
+	fi
 	step "Killing running MDM processes..."
 	for p in ManagedClient mdmclient activationd; do
 		if pkill -f "$p" 2>/dev/null; then
@@ -1455,6 +1510,10 @@ harden_status() {
 MDM_BLOCKLIST="mdmenrollment.apple.com deviceenrollment.apple.com iprofiles.apple.com"
 
 install_selective_block() {
+  if [ "$DRY_RUN" = true ]; then
+    info "[DRY RUN] Would resolve MDM domains and install selective firewall rules."
+    return 0
+  fi
   local data_mount="$1"
   local root=""
   [ -n "$data_mount" ] && root="$data_mount"
@@ -1659,7 +1718,7 @@ install_monitor_launchdaemon() {
   [ -n "$data_mount" ] && root="$data_mount"
 
   local unleash_src
-  unleash_src=$(_launchd_script_path)
+  unleash_src=$(_launchd_script_path "$root") || return 1
 
   step "Installing monitor LaunchDaemon..."
 
@@ -1694,10 +1753,10 @@ install_monitor_launchdaemon() {
 </plist>
 PLIST
 
-  chmod 644 "$plist_path"
+  chown 0:0 "$plist_path" && chmod 644 "$plist_path" || return 1
   success "Monitor LaunchDaemon: $plist_path"
 
-  if command -v launchctl &>/dev/null; then
+  if [ -z "$root" ] && command -v launchctl &>/dev/null; then
     if launchctl load "$plist_path" 2>/dev/null; then
       success "Monitor loaded (starts at boot)"
     else
@@ -1718,6 +1777,7 @@ uninstall_monitor_launchdaemon() {
       launchctl unload "$plist_path" 2>/dev/null || true
     fi
     rm -f "$plist_path"
+    _remove_launchd_runtime "$root"
     success "Monitor LaunchDaemon removed"
   else
     info "No monitor LaunchDaemon installed"
@@ -1733,7 +1793,6 @@ monitor_mdm() {
 
   local logfile="/var/log/unleash-monitor.log"
   local pidfile="/tmp/unleash-monitor.pid"
-  local webhook="${DISCORD_WEBHOOK:-}"
 
   if [ -f "$pidfile" ] && kill -0 "$(cat "$pidfile")" 2>/dev/null; then
     echo -e "${YEL}Monitor already running (PID $(cat "$pidfile"))${NC}"
@@ -1789,11 +1848,6 @@ monitor_mdm() {
         if command -v osascript &>/dev/null; then
           osascript -e "display notification \"$reason\" with title \"Unleash MDM Alert\" subtitle \"MDM enrollment detected\"" 2>/dev/null || true
         fi
-        if [ -n "$webhook" ]; then
-          local payload
-          payload=$(printf '{"content":"🚨 **Unleash Alert** — MDM enrollment detected: %s","username":"Unleash Monitor"}' "$reason")
-          curl -s -H "Content-Type: application/json" -d "$payload" "$webhook" 2>/dev/null || warn "Webhook failed"
-        fi
         heal_suppress ""
       fi
     fi
@@ -1808,11 +1862,6 @@ monitor_mdm() {
       echo "$(date) CRITICAL: 12 consecutive dirty checks" >> "$logfile"
       if command -v osascript &>/dev/null; then
         osascript -e "display dialog \"MDM keeps coming back after 12 attempts. Something is persistently re-enrolling.\" with title \"Unleash\" buttons {\"OK\"} default button \"OK\"" 2>/dev/null || true
-      fi
-      if [ -n "$webhook" ]; then
-        curl -s -H "Content-Type: application/json" \
-          -d '{"content":"🚨 **Unleash CRITICAL** — 12 consecutive MDM detections. Persistent re-enrollment detected.","username":"Unleash Monitor"}' \
-          "$webhook" 2>/dev/null || true
       fi
       consecutive_failures=0
     fi
@@ -2214,6 +2263,7 @@ do_uninstall() {
   fi
 
   begin "Cleaning pf anchors"
+  _remove_launchd_runtime ""
   local anchors=("/etc/pf.anchors/com.unleash/mdm" "/etc/pf.anchors/com.unleash.selective")
   for a in "${anchors[@]}"; do
     [ -f "$a" ] && rm -f "$a"
@@ -2830,11 +2880,343 @@ vpn_kill_status() {
 }
 
 
+cmd_init() {
+  header "unleash init — Setup Wizard"
+
+  echo "This will walk you through setting up unleash for your Mac."
+  echo "Press Ctrl+C at any time to abort."
+  echo ""
+
+  local root_ok=false
+  if is_root; then
+    root_ok=true
+  else
+    warn "Not running as root. Some checks will be limited."
+    echo ""
+  fi
+
+  step "Checking macOS version..."
+  local osver
+  osver=$(sw_vers -productVersion 2>/dev/null || echo "unknown")
+  info "macOS $osver"
+
+  step "Checking architecture..."
+  local arch
+  arch=$(uname -m 2>/dev/null || echo "unknown")
+  info "$arch"
+
+  step "Checking Recovery mode..."
+  if is_recovery; then
+    echo -e "${GRN}✓ Recovery mode${NC}"
+  else
+    echo -e "${YEL}⚠ Not in Recovery${NC}"
+    echo "  Some commands (bypass, suppress) require Recovery."
+  fi
+
+  echo ""
+
+  detect_migration_assistant
+  echo ""
+
+  detect_configurator_enrollment
+  echo ""
+
+  echo -n "Enable pf firewall (blocks MDM at kernel level)? [y/N] "
+  read -r ans
+  if [ "$ans" = "y" ] || [ "$ans" = "Y" ]; then
+    if $root_ok; then
+      install_pf_mdm_block ""
+    else
+      info "Skipping firewall (needs root). Run: sudo ./unleash firewall"
+    fi
+  fi
+
+  echo ""
+  echo -n "Enable MDM monitor (checks every 5 min)? [y/N] "
+  read -r ans
+  if [ "$ans" = "y" ] || [ "$ans" = "Y" ]; then
+    if $root_ok; then
+      install_monitor_launchdaemon ""
+    else
+      info "Skipping monitor (needs root). Run: sudo ./unleash monitor-install"
+    fi
+  fi
+
+  echo ""
+  echo -n "Enable persistent auto-heal (on every boot)? [y/N] "
+  read -r ans
+  if [ "$ans" = "y" ] || [ "$ans" = "Y" ]; then
+    if $root_ok && ! is_recovery; then
+      install_persist_launchdaemon ""
+    elif is_recovery; then
+      echo -e "${YEL}Run after reboot: sudo ./unleash persist${NC}"
+    else
+      info "Skipping persist (needs root). Run: sudo ./unleash persist"
+    fi
+  fi
+
+  echo ""
+  echo -n "Back up current system state? [y/N] "
+  read -r ans
+  if [ "$ans" = "y" ] || [ "$ans" = "Y" ]; then
+    local dm
+    dm=$(resolve_data_volume 2>/dev/null || echo "/")
+    backup_state "$dm"
+  fi
+
+  echo ""
+  success "Setup complete!"
+  info "Recommended next steps:"
+  info "  - From Recovery: ./unleash bypass  (full bypass)"
+  info "  - From Recovery: ./unleash check  (pre-format check)"
+  info "  - After login:   sudo ./unleash harden"
+}
+
+
+cmd_suggest() {
+  header "unleash suggest — Risk-Based Recommendations"
+
+  local score=0
+  local recommendations=""
+
+  step "Analyzing system state..."
+
+  if is_recovery; then
+    info "System is in Recovery mode"
+    recommendations="$recommendations\n  - Run 'bypass' to create admin user + suppress MDM"
+    recommendations="$recommendations\n  - Run 'suppress' to silence enrollment (no user)"
+    recommendations="$recommendations\n  - Run 'check' for pre-format safety report"
+  else
+    info "System is booted normally"
+    recommendations="$recommendations\n  - Run 'sudo ./unleash heal' to check MDM state"
+    recommendations="$recommendations\n  - Run 'sudo ./unleash audit' for deep scan"
+  fi
+
+  local cfg_dir="/private/var/db/ConfigurationProfiles/Settings"
+  if [ -d "$cfg_dir" ]; then
+    if [ -f "$cfg_dir/.cloudConfigRecordFound" ]; then
+      echo -e "${YEL}⚠ DEP record still present${NC}"
+      score=$((score + 10))
+      recommendations="$recommendations\n  - Run 'suppress' to clear DEP markers"
+    fi
+  fi
+
+  local hosts="/etc/hosts"
+  if [ -f "$hosts" ] && grep -q "mdmenrollment.apple.com" "$hosts" 2>/dev/null; then
+    echo -e "${GRN}✓ MDM domains blocked${NC}"
+  else
+    echo -e "${YEL}⚠ MDM domains not blocked${NC}"
+    score=$((score + 5))
+    recommendations="$recommendations\n  - Run 'sudo ./unleash firewall' for pf-level block"
+  fi
+
+  if command -v pfctl &>/dev/null; then
+    if pfctl -a "com.unleash/mdm" -s rules 2>/dev/null | grep -q "block"; then
+      echo -e "${GRN}✓ pf firewall active${NC}"
+    fi
+  fi
+
+  detect_migration_assistant
+  local ma_result=$?
+  if [ "$ma_result" -ne 0 ]; then
+    score=$((score + 8))
+    recommendations="$recommendations\n  - Run 'sudo ./unleash harden' to clean user artifacts"
+  fi
+
+  detect_configurator_enrollment
+  local cfg_result=$?
+  if [ "$cfg_result" -ne 0 ]; then
+    score=$((score + 15))
+    recommendations="$recommendations\n  - Run 'bypass' from Recovery to clear ASM enrollment"
+  fi
+
+  echo ""
+  info "Risk Score: $score"
+  if [ "$score" -eq 0 ]; then
+    echo -e "${GRN}✓ System is clean${NC}"
+  elif [ "$score" -lt 10 ]; then
+    echo -e "${YEL}⚠ Low risk${NC}"
+  elif [ "$score" -lt 20 ]; then
+    echo -e "${YEL}⚠ Medium risk${NC}"
+  else
+    echo -e "${RED}✗ High risk${NC}"
+  fi
+
+  echo ""
+  info "Recommendations:"
+  echo -e "$recommendations" | sed '/^$/d'
+}
+
+
+
+known_orgs() {
+  cat << 'ORGS'
+# Known MDM org identifiers and their remediation quirks
+# Format: org_id:description:extra_block_domains
+apple:Apple Internal:apple.com
+jamf:JAMF Pro Managed:jamfcloud.com
+mosyle:Mobile Device Management:mosyle.com
+addigy:Remote Management:addigy.com
+kandji:Device Management:kandji.io
+vmware:Workspace ONE:air-watch.com
+ORGS
+}
+
+cmd_remediate() {
+  header "unleash remediate — Per-Org MDM Cleanup"
+
+  local org="${1:-auto}"
+
+  if [ "$org" = "auto" ] || [ "$org" = "" ]; then
+    step "Detecting MDM organization..."
+    local detected=""
+    if [ -f "/Library/Profiles" ]; then
+      detected=$(plutil -p "/Library/Profiles" 2>/dev/null | grep -iE "jamf|mosyle|addigy|kandji|vmware" | head -1 || true)
+    fi
+    if command -v profiles &>/dev/null; then
+      local profile_info
+      profile_info=$(sudo profiles -P 2>/dev/null || true)
+      for org_line in $(known_orgs | grep -v "^#"); do
+        local org_id
+        local org_desc
+        org_id=$(echo "$org_line" | cut -d: -f1)
+        org_desc=$(echo "$org_line" | cut -d: -f2)
+        if echo "$profile_info" | grep -qi "$org_desc"; then
+          detected="$org_id"
+          info "Detected: $org_desc"
+          break
+        fi
+      done
+    fi
+    if [ -z "$detected" ]; then
+      detected="generic"
+      info "No specific org detected, using generic cleanup"
+    fi
+    org="$detected"
+  fi
+
+  step "Applying $org-specific remediation..."
+
+  local extra_domains=""
+  extra_domains=$(known_orgs | grep "^$org:" | cut -d: -f3 || true)
+
+  local hosts_file="/etc/hosts"
+  if [ -n "$extra_domains" ] && [ -f "$hosts_file" ]; then
+    for domain in $(echo "$extra_domains" | tr ',' ' '); do
+      if ! grep -q "$domain" "$hosts_file" 2>/dev/null; then
+        echo "0.0.0.0 $domain" >> "$hosts_file"
+        info "Blocked: $domain"
+      fi
+    done
+  fi
+
+  info "Running harden..."
+  harden_live_os
+
+  info "Running heal..."
+  heal_suppress ""
+
+  success "Remediation complete for $org"
+  info "If MDM returns, open an issue with the org name."
+}
+
+
+TELEMETRY_FILE="$HOME/.unleash-telemetry"
+
+telemetry_opt_in() {
+  local val="${1:-}"
+  if [ "$val" = "yes" ] || [ "$val" = "true" ] || [ "$val" = "1" ]; then
+    echo "enabled" > "$TELEMETRY_FILE"
+    success "Telemetry enabled"
+  elif [ "$val" = "no" ] || [ "$val" = "false" ] || [ "$val" = "0" ]; then
+    rm -f "$TELEMETRY_FILE"
+    success "Telemetry disabled"
+  else
+    local current="disabled"
+    [ -f "$TELEMETRY_FILE" ] && current="enabled"
+    info "Telemetry: $current"
+    info "Usage: sudo ./unleash telemetry on|off"
+  fi
+}
+
+telemetry_is_enabled() {
+  [ -f "$TELEMETRY_FILE" ] && return 0
+  return 1
+}
+
+telemetry_send() {
+  telemetry_is_enabled || return 0
+  local event="$1"
+  local data="${2:-{}}"
+  local url="https://unleash-telemetry.mateussiqueira.workers.dev/event"
+  local payload
+  payload=$(printf '{"event":"%s","version":"%s","arch":"%s","os":"%s","data":%s}' \
+    "$event" "$VERSION" "$(uname -m)" "$(uname -s)" "$data")
+  curl -s -o /dev/null -w "" -H "Content-Type: application/json" \
+    -d "$payload" "$url" 2>/dev/null || true
+}
+
+
+cmd_predict() {
+  header "unleash predict — Serial Number Lookup"
+
+  local serial=""
+  serial=$(ioreg -rd1 -c IOPlatformExpertDevice 2>/dev/null | grep -i "IOPlatformSerialNumber" | awk -F'"' '{print $4}' || echo "")
+
+  if [ -z "$serial" ]; then
+    serial="${1:-}"
+  fi
+  if [ -z "$serial" ]; then
+    read -r -p "Enter serial number (or press Enter to skip): " serial
+  fi
+  if [ -z "$serial" ]; then
+    info "No serial provided. Run: ./unleash predict <serial>"
+    return 0
+  fi
+
+  step "Looking up: $serial"
+
+  local serial_prefix
+  serial_prefix=$(echo "$serial" | head -c 4)
+
+  info "Serial prefix: $serial_prefix"
+
+  local known_orgs
+  known_orgs=$(cat << 'ORGS'
+F5G:Apple Internal
+C0D:JAMF Managed
+C7G:JAMF Managed
+FVF:JAMF Managed
+H4C:School District Managed
+VMW:VMware Workspace ONE
+M5K:Addigy Managed
+W4P:Kandji Managed
+ORGS
+  )
+
+  local match
+  match=$(echo "$known_orgs" | grep "^$serial_prefix:" || true)
+
+  if [ -n "$match" ]; then
+    local org_name
+    org_name=$(echo "$match" | cut -d: -f2)
+    echo -e "${YEL}⚠ Predicted enrollment: $org_name${NC}"
+    info "This serial prefix is commonly associated with $org_name-managed devices."
+    info "Remediation: sudo ./unleash remediate"
+  else
+    info "No known association for this serial prefix."
+    info "The device may be from a smaller org or not organizationally enrolled."
+  fi
+
+  info "For definitive ownership: https://checkcoverage.apple.com"
+}
+
+
 show_cmd_help() {
 	case "$1" in
 		bypass)     echo "Bypass MDM from Recovery. Creates admin user." ;;
 		suppress)   echo "Suppress enrollment without creating a user." ;;
-    admin)      echo "Create an admin user without suppressing enrollment." ;;
+		admin)      echo "Create an admin user without suppressing enrollment." ;;
 		heal)       echo "Re-apply suppression after macOS updates." ;;
 		persist)    echo "Install auto-heal LaunchDaemon." ;;
 		unpersist)  echo "Remove auto-heal LaunchDaemon." ;;
@@ -2861,9 +3243,6 @@ show_cmd_help() {
 		remediate)  echo "Per-org MDM cleanup." ;;
 		predict)    echo "Look up serial number enrollment." ;;
 		telemetry)  echo "Manage anonymous usage stats (opt-in)." ;;
-		discord-bot) echo "Start Discord MDM alert bot." ;;
-		discord-bot-stop) echo "Stop Discord bot." ;;
-		discord-bot-status) echo "Check Discord bot status." ;;
 		demo)       echo "Simulated bypass flow (no changes)." ;;
 		update)     echo "Self-update from GitHub releases." ;;
 		uninstall)  echo "Remove all Unleash traces." ;;
@@ -2890,7 +3269,7 @@ Bypass / suppress / monitor MDM enrollment on macOS.
   Core:
     bypass          Full MDM bypass from Recovery (creates admin user)
     suppress        Silence enrollment, no user created
-    admin           Create a local admin user without suppressing enrollment
+    admin           Create an admin user without suppressing enrollment
     heal            Check + re-apply suppression after macOS updates
 
   Persistence:
@@ -2943,9 +3322,6 @@ Bypass / suppress / monitor MDM enrollment on macOS.
     update          Self-update to the latest GitHub release
     uninstall       Remove all Unleash traces from the system
     reinstall       Uninstall + reinstall (persist + whitelist + monitor)
-    discord-bot         Start Discord MDM alert bot
-    discord-bot-stop    Stop Discord bot
-    discord-bot-status  Check Discord bot status
 
   Info:
     status          Show MDM enrollment status (Recovery only)
@@ -3014,6 +3390,13 @@ cmd_suppress() {
 	suppress_only_mode "$data_mount"
 }
 
+cmd_backup() {
+	header "Backup"
+	local data_mount
+	data_mount=$(resolve_data_volume)
+	backup_state "$data_mount"
+}
+
 cmd_admin() {
 	if ! is_recovery; then
 		error_exit "Admin creation must run from Recovery mode."
@@ -3026,13 +3409,6 @@ cmd_admin() {
 	local data_mount
 	data_mount=$(resolve_data_volume)
 	admin_only_mode "$data_mount"
-}
-
-cmd_backup() {
-	header "Backup"
-	local data_mount
-	data_mount=$(resolve_data_volume)
-	backup_state "$data_mount"
 }
 
 cmd_restore() {
@@ -3210,25 +3586,11 @@ cmd_check() {
 }
 
 cmd_monitor() {
-  local webhook=""
-  local args=()
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      install|uninstall) args+=("$1"); shift ;;
-      --webhook)
-        if [ $# -lt 2 ] || [ -z "$2" ]; then error_exit "--webhook requires a URL"; fi
-        webhook="$2"; shift 2 ;;
-      *) args+=("$1"); shift ;;
-    esac
-  done
-  set -- "${args[@]}"
-  if [ -n "$webhook" ]; then
-    DISCORD_WEBHOOK="$webhook"
-  fi
   case "${1:-}" in
     install)   install_monitor_launchdaemon "" ;;
     uninstall) uninstall_monitor_launchdaemon "" ;;
-    *)         monitor_mdm ;;
+    "")        monitor_mdm ;;
+    *)         error_exit "Unknown monitor option: $1" ;;
   esac
 }
 
@@ -3243,10 +3605,9 @@ cmd_test() {
   case "$cmd" in
     bypass)    info "Simulating: bypass";   cmd_bypass ;;
     suppress)  info "Simulating: suppress"; cmd_suppress ;;
-    heal)      info "Simulating: heal";     cmd_heal ;;
-    harden)    info "Simulating: harden";   cmd_harden ;;
-    firewall)  info "Simulating: firewall"; cmd_firewall ;;
-    whitelist) info "Simulating: whitelist"; cmd_whitelist ;;
+    heal|harden|firewall|whitelist)
+      info "[DRY RUN] Would run $cmd; no changes made."
+      ;;
     all)
       info "Simulating all available operations..."
       info ""
@@ -3271,7 +3632,7 @@ cmd_interactive_recovery() {
 	local options=(
 		"Full bypass (create admin + suppress MDM)"
 		"Suppress enrollment only"
-    "Create local admin user only"
+		"Create local admin user only"
 		"Auto-heal"
 		"Install pf firewall"
 		"Remove pf firewall"
@@ -3294,9 +3655,9 @@ cmd_interactive_recovery() {
 			"Suppress enrollment only")
 				suppress_only_mode "$data_mount"
 				;;
-      "Create local admin user only")
-        admin_only_mode "$data_mount"
-        ;;
+			"Create local admin user only")
+				admin_only_mode "$data_mount"
+				;;
 			"Auto-heal")
 				heal_suppress "$data_mount"
 				;;
@@ -3411,10 +3772,24 @@ main() {
 		exit 0
 	fi
 
+	# Only core account/suppression previews and read-only commands reach handlers.
+	# Return before volume resolution, prompts, downloads, or background work.
+	if [ "$DRY_RUN" = true ]; then
+		case "${1:-}" in
+			heal|persist|unpersist|firewall|fw|firewall-off|fw-off|harden|whitelist|wl|backup|restore|status|st|ls|history-clear|monitor|mn|monitor-install|mn-install|monitor-uninstall|mn-uninstall|monitor-stop|mn-stop|init|remediate|telemetry|demo|update|uninstall|reinstall|vpn-kill|vpn-kill-remove|"")
+				info "[DRY RUN] Would run ${1:-the interactive menu}; no changes made."
+				return 0 ;;
+			config)
+				case "${2:-show}" in
+					set|unset) info "[DRY RUN] Would update configuration; no changes made."; return 0 ;;
+				esac ;;
+		esac
+	fi
+
 	case "${1:-}" in
 		bypass|by)       cmd_bypass ;;
 		suppress|sv)     cmd_suppress ;;
-    admin|adm)        cmd_admin ;;
+		admin|adm)	      cmd_admin ;;
 		heal)             cmd_heal ;;
 		persist)          cmd_persist ;;
 		unpersist)        cmd_unpersist ;;
@@ -3431,7 +3806,7 @@ main() {
 		history)          cmd_history ;;
 		history-clear)    cmd_history_clear ;;
 		test|dry-run)     cmd_test "$@" ;;
-		monitor|mn)           cmd_monitor "$@" ;;
+		monitor|mn)           cmd_monitor "${@:2}" ;;
 		monitor-install|mn-install) install_monitor_launchdaemon "" ;;
 		monitor-uninstall|mn-uninstall) uninstall_monitor_launchdaemon "" ;;
 		monitor-stop|mn-stop) cmd_monitor_stop ;;
@@ -3458,9 +3833,6 @@ main() {
 			install_monitor_launchdaemon ""
 			success "Reinstall complete"
 			;;
-		discord-bot)          cmd_discord_bot_install "${2:-}" "${3:-}" ;;
-		discord-bot-stop)     cmd_discord_bot_stop ;;
-		discord-bot-status)   cmd_discord_bot_status ;;
 		help|-h|--help)   show_help; exit 0 ;;
 		"")
 			if is_recovery; then

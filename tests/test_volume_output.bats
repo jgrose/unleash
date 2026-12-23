@@ -6,9 +6,11 @@ check_volume_output() {
   for entrypoint in unleash unleash-standalone.sh; do
     local script="$BATS_TEST_DIRNAME/../$entrypoint"
     local target="$BATS_TEST_TMPDIR/$entrypoint/Data volume"
+    local definitions="$BATS_TEST_TMPDIR/functions"
+    sed '/^main "\$@"$/d' "$script" > "$definitions"
     mkdir -p "$target/private/var/db/dslocal/nodes/Default"
     run --separate-stderr bash -u -c '
-      source <(sed '\''/^main "\$@"$/d'\'' "$1")
+      source "$1"
       target="$2"; mode="$3"; mounted="$4"
       diskutil() {
         case "$*" in
@@ -28,7 +30,7 @@ check_volume_output() {
         esac
       }
       resolve_data_volume
-    ' "$script" "$script" "$target" "$mode" "$BATS_TEST_TMPDIR/$entrypoint.mounted"
+    ' "$script" "$definitions" "$target" "$mode" "$BATS_TEST_TMPDIR/$entrypoint.mounted"
     [ "$status" -eq 0 ]
     [ "$output" = "$target" ]
     [[ "$stderr" == *"Mount attempt diagnostic"* ]]

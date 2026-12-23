@@ -8,7 +8,6 @@
 - **remediate** command: per-org MDM cleanup (JAMF, Mosyle, Addigy, Kandji, VMware)
 - **predict** command: serial number lookup (predicts org enrollment from prefix)
 - **telemetry** command: opt-in anonymous usage stats
-- **discord-bot** command: Discord DM alerts when MDM is detected
 - Jekyll docs config (_config.yml, Gemfile)
 - Nix package (default.nix)
 - Dockerfile for testing

@@ -129,8 +129,7 @@ unleash/
 │   ├── suggest.sh            # Recomendações baseadas em risco
 │   ├── remediate.sh          # Limpeza por organização
 │   ├── predict.sh            # Consulta de número serial
-│   ├── telemetry.sh          # Estatísticas anônimas de uso
-│   └── discord.sh            # Bot de alertas Discord
+│   └── telemetry.sh          # Estatísticas anônimas de uso
 ├── docs/                     # Site Jekyll (GitHub Pages)
 ├── tests/                    # Testes Bats (78 testes)
 └── examples/                 # build-standalone.sh, auto-bypass-usb.sh, etc.
@@ -168,7 +167,7 @@ Releases são assinados com chave GPG. O `selfupdate` verifica a assinatura ante
 Telemetria está DESLIGADA por padrão. Se ativada, envia apenas contagens anônimas (comando executado, versão do macOS, sucesso/falha) — sem números de série, IPs ou dados identificáveis.
 
 ### Sem dependência de internet
-Comandos principais (`bypass`, `suppress`, `heal`) funcionam completamente offline. Apenas `update`, `firewall` (resolução DNS) e `discord-bot` precisam de rede.
+Comandos principais (`bypass`, `suppress`, `heal`) funcionam offline. Diagnósticos, atualizações e consultas DNS do bloqueio seletivo podem acessar a rede.
 
 ---
 

@@ -8,7 +8,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT_PATH="$SCRIPT_DIR/$(basename "$0")"
 LIB_DIR="$SCRIPT_DIR/lib"
 
-for _lib in colors config detect validate dscl suppress backup status launchd heal firewall harden whitelist check monitor history doctor selfupdate uninstall report ma_detect demo vpn init suggest remediate telemetry predict discord; do
+for _lib in colors config detect validate dscl suppress backup status launchd heal firewall harden whitelist check monitor history doctor selfupdate uninstall report ma_detect demo vpn init suggest remediate telemetry predict; do
 	_lib_path="$LIB_DIR/$_lib.sh"
 	if [ -f "$_lib_path" ]; then
 		source "$_lib_path"
@@ -49,9 +49,6 @@ show_cmd_help() {
 		remediate)  echo "Per-org MDM cleanup." ;;
 		predict)    echo "Look up serial number enrollment." ;;
 		telemetry)  echo "Manage anonymous usage stats (opt-in)." ;;
-		discord-bot) echo "Start Discord MDM alert bot." ;;
-		discord-bot-stop) echo "Stop Discord bot." ;;
-		discord-bot-status) echo "Check Discord bot status." ;;
 		demo)       echo "Simulated bypass flow (no changes)." ;;
 		update)     echo "Self-update from GitHub releases." ;;
 		uninstall)  echo "Remove all Unleash traces." ;;
@@ -131,9 +128,6 @@ Bypass / suppress / monitor MDM enrollment on macOS.
     update          Self-update to the latest GitHub release
     uninstall       Remove all Unleash traces from the system
     reinstall       Uninstall + reinstall (persist + whitelist + monitor)
-    discord-bot         Start Discord MDM alert bot
-    discord-bot-stop    Stop Discord bot
-    discord-bot-status  Check Discord bot status
 
   Info:
     status          Show MDM enrollment status (Recovery only)
@@ -398,25 +392,11 @@ cmd_check() {
 }
 
 cmd_monitor() {
-  local webhook=""
-  local args=()
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      install|uninstall) args+=("$1"); shift ;;
-      --webhook)
-        if [ $# -lt 2 ] || [ -z "$2" ]; then error_exit "--webhook requires a URL"; fi
-        webhook="$2"; shift 2 ;;
-      *) args+=("$1"); shift ;;
-    esac
-  done
-  set -- "${args[@]}"
-  if [ -n "$webhook" ]; then
-    DISCORD_WEBHOOK="$webhook"
-  fi
   case "${1:-}" in
     install)   install_monitor_launchdaemon "" ;;
     uninstall) uninstall_monitor_launchdaemon "" ;;
-    *)         monitor_mdm ;;
+    "")        monitor_mdm ;;
+    *)         error_exit "Unknown monitor option: $1" ;;
   esac
 }
 
@@ -431,10 +411,9 @@ cmd_test() {
   case "$cmd" in
     bypass)    info "Simulating: bypass";   cmd_bypass ;;
     suppress)  info "Simulating: suppress"; cmd_suppress ;;
-    heal)      info "Simulating: heal";     cmd_heal ;;
-    harden)    info "Simulating: harden";   cmd_harden ;;
-    firewall)  info "Simulating: firewall"; cmd_firewall ;;
-    whitelist) info "Simulating: whitelist"; cmd_whitelist ;;
+    heal|harden|firewall|whitelist)
+      info "[DRY RUN] Would run $cmd; no changes made."
+      ;;
     all)
       info "Simulating all available operations..."
       info ""
@@ -599,6 +578,20 @@ main() {
 		exit 0
 	fi
 
+	# Only core account/suppression previews and read-only commands reach handlers.
+	# Return before volume resolution, prompts, downloads, or background work.
+	if [ "$DRY_RUN" = true ]; then
+		case "${1:-}" in
+			heal|persist|unpersist|firewall|fw|firewall-off|fw-off|harden|whitelist|wl|backup|restore|status|st|ls|history-clear|monitor|mn|monitor-install|mn-install|monitor-uninstall|mn-uninstall|monitor-stop|mn-stop|init|remediate|telemetry|demo|update|uninstall|reinstall|vpn-kill|vpn-kill-remove|"")
+				info "[DRY RUN] Would run ${1:-the interactive menu}; no changes made."
+				return 0 ;;
+			config)
+				case "${2:-show}" in
+					set|unset) info "[DRY RUN] Would update configuration; no changes made."; return 0 ;;
+				esac ;;
+		esac
+	fi
+
 	case "${1:-}" in
 		bypass|by)       cmd_bypass ;;
 		suppress|sv)     cmd_suppress ;;
@@ -619,7 +612,7 @@ main() {
 		history)          cmd_history ;;
 		history-clear)    cmd_history_clear ;;
 		test|dry-run)     cmd_test "$@" ;;
-		monitor|mn)           cmd_monitor "$@" ;;
+		monitor|mn)           cmd_monitor "${@:2}" ;;
 		monitor-install|mn-install) install_monitor_launchdaemon "" ;;
 		monitor-uninstall|mn-uninstall) uninstall_monitor_launchdaemon "" ;;
 		monitor-stop|mn-stop) cmd_monitor_stop ;;
@@ -646,9 +639,6 @@ main() {
 			install_monitor_launchdaemon ""
 			success "Reinstall complete"
 			;;
-		discord-bot)          cmd_discord_bot_install "${2:-}" "${3:-}" ;;
-		discord-bot-stop)     cmd_discord_bot_stop ;;
-		discord-bot-status)   cmd_discord_bot_status ;;
 		help|-h|--help)   show_help; exit 0 ;;
 		"")
 			if is_recovery; then

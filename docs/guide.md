@@ -129,8 +129,7 @@ unleash/
 │   ├── suggest.sh            # Risk-based recommendations
 │   ├── remediate.sh          # Per-org cleanup
 │   ├── predict.sh            # Serial number lookup
-│   ├── telemetry.sh          # Anonymous usage stats
-│   └── discord.sh            # Discord DM alert bot
+│   └── telemetry.sh          # Anonymous usage stats
 ├── docs/                     # Jekyll site (GitHub Pages)
 ├── tests/                    # Bats tests (78 tests)
 └── examples/                 # build-standalone.sh, auto-bypass-usb.sh, etc.
@@ -168,7 +167,7 @@ Releases are signed with a GPG key. `selfupdate` verifies the signature before a
 Telemetry is OFF by default. If enabled, it sends only anonymous counts (command run, macOS version, success/failure) — no serial numbers, IPs, or identifiable data.
 
 ### No internet dependency
-Core commands (`bypass`, `suppress`, `heal`) work entirely offline. Only `update`, `firewall` (DNS resolution), and `discord-bot` need network access.
+Core commands (`bypass`, `suppress`, `heal`) work offline. Diagnostics, updates, and selective firewall DNS lookups may access the network.
 
 ---
 

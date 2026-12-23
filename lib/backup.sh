@@ -28,7 +28,7 @@ backup_state() {
 	local cfg_src="$data_mount/private/var/db/ConfigurationProfiles/Settings"
 	if [ -d "$cfg_src" ]; then
 		mkdir -p "$BACKUP_DIR/ConfigurationProfiles"
-		cp -r "$cfg_src/"* "$BACKUP_DIR/ConfigurationProfiles/" 2>/dev/null || true
+		cp -Rp "$cfg_src/." "$BACKUP_DIR/ConfigurationProfiles/" || return 1
 		success "config profiles saved"
 	fi
 
@@ -69,7 +69,7 @@ restore_state() {
 	if [ -d "$BACKUP_DIR/ConfigurationProfiles" ]; then
 		local cfg="$data_mount/private/var/db/ConfigurationProfiles/Settings"
 		mkdir -p "$cfg"
-		cp -r "$BACKUP_DIR/ConfigurationProfiles/"* "$cfg/" 2>/dev/null || true
+		cp -Rp "$BACKUP_DIR/ConfigurationProfiles/." "$cfg/" || return 1
 		success "config profiles restored"
 	fi
 

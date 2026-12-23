@@ -129,6 +129,4 @@ sudo ./unleash monitor
 # Audit report in JSON
 sudo ./unleash report --json
 
-# Discord alerts
-sudo ./unleash discord-bot <token> <userId>
 ```

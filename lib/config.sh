@@ -7,7 +7,6 @@ load_config() {
     key="${key// /}"
     [ -z "$key" ] && continue
     case "$key" in
-      WEBHOOK) DISCORD_WEBHOOK="$value" ;;
       LOG_LEVEL) [ "$value" = "verbose" ] && VERBOSE=true ;;
       LOG_FILE) LOG_FILE="$value" ;;
     esac
@@ -57,7 +56,7 @@ cmd_config() {
       local value="${4:-}"
       [ -z "$key" ] || [ -z "$value" ] && {
         info "Usage: ./unleash config set KEY VALUE"
-        info "Keys: WEBHOOK, LOG_LEVEL (verbose), LOG_FILE"
+        info "Keys: LOG_LEVEL (verbose), LOG_FILE"
         return 1
       }
       save_config "$key" "$value"

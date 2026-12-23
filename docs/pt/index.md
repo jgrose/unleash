@@ -172,9 +172,6 @@ Assistente interativo que executa a configuração completa: firewall, monitor, 
 | `remediate` | Limpeza por organização (JAMF, Mosyle, Addigy, Kandji, VMware) |
 | `predict` | Consulta de número serial — prevê qual organização registrou este Mac |
 | `telemetry` | Gerencia estatísticas de uso anônimas (opt-in) |
-| `discord-bot` | Inicia o bot de alertas do Discord |
-| `discord-bot-stop` | Para o bot do Discord |
-| `discord-bot-status` | Verifica se o bot do Discord está rodando |
 
 ### Aliases
 
@@ -187,8 +184,7 @@ st  = status       up  = update        uni   = uninstall
 rei = reinstall    vk  = vpn-kill      vkr   = vpn-kill-remove
 vks = vpn-kill-status                  wl    = whitelist
 it  = init         su  = suggest       rm   = remediate
-pr  = predict      tel = telemetry     db   = discord-bot
-dbs = discord-bot-stop                 dbs2  = discord-bot-status
+pr  = predict      tel = telemetry
 ```
 
 ### Opções globais

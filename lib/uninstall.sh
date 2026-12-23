@@ -26,6 +26,7 @@ do_uninstall() {
   fi
 
   begin "Cleaning pf anchors"
+  _remove_launchd_runtime ""
   local anchors=("/etc/pf.anchors/com.unleash/mdm" "/etc/pf.anchors/com.unleash.selective")
   for a in "${anchors[@]}"; do
     [ -f "$a" ] && rm -f "$a"

@@ -38,3 +38,13 @@ teardown() {
   run has_backup
   [ "$status" -eq 0 ]
 }
+
+@test "backup and restore preserve hidden DEP records" {
+  local settings="$TEST_DIR/private/var/db/ConfigurationProfiles/Settings"
+  printf 'original record\n' > "$settings/.cloudConfigRecordFound"
+  backup_state "$TEST_DIR"
+  [ -f "$BACKUP_DIR/ConfigurationProfiles/.cloudConfigRecordFound" ]
+  printf 'changed record\n' > "$settings/.cloudConfigRecordFound"
+  restore_state
+  [ "$(cat "$settings/.cloudConfigRecordFound")" = 'original record' ]
+}

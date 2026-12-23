@@ -27,9 +27,7 @@ contagens anônimas:
 Sem números de série, IPs ou informações pessoalmente identificáveis.
 
 ### Sem dependência de internet
-Comandos principais (`bypass`, `suppress`, `heal`) funcionam completamente
-offline. Apenas `update`, `firewall` (resolução DNS) e `discord-bot`
-precisam de acesso à rede.
+Comandos principais (`bypass`, `suppress`, `heal`) funcionam offline. Diagnósticos, atualizações e consultas DNS do bloqueio seletivo podem acessar a rede.
 
 ---
 

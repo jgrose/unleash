@@ -22,6 +22,10 @@ pf_backup_conf() {
 }
 
 install_pf_mdm_block() {
+	if [ "$DRY_RUN" = true ]; then
+		info "[DRY RUN] Would install and load the Apple IP firewall block."
+		return 0
+	fi
 	local data_mount="$1"
 	local root=""
 	[ -n "$data_mount" ] && root="$data_mount"
@@ -92,6 +96,10 @@ ANCHOR
 }
 
 remove_pf_mdm_block() {
+	if [ "$DRY_RUN" = true ]; then
+		info "[DRY RUN] Would remove the Unleash firewall block."
+		return 0
+	fi
 	local data_mount="$1"
 	local root=""
 	[ -n "$data_mount" ] && root="$data_mount"

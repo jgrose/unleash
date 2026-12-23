@@ -4,13 +4,15 @@
   local entrypoint
   for entrypoint in unleash unleash-standalone.sh; do
     local script="$BATS_TEST_DIRNAME/../$entrypoint"
+    local definitions="$BATS_TEST_TMPDIR/functions"
+    sed '/^main "\$@"$/d' "$script" > "$definitions"
     run bash -u -c '
-      source <(sed '\''/^main "\$@"$/d'\'' "$1")
+      source "$1"
       is_recovery() { return 1; }
       resolve_data_volume() { echo TARGET_WAS_ACCESSED; }
       admin_only_mode() { echo ADMIN_FLOW_WAS_STARTED; }
       cmd_admin
-    ' "$script" "$script"
+    ' "$script" "$definitions"
     [ "$status" -ne 0 ]
     [[ "$output" == *"Admin creation must run from Recovery mode"* ]]
     [[ "$output" != *"TARGET_WAS_ACCESSED"* ]]
@@ -22,14 +24,16 @@
   local entrypoint
   for entrypoint in unleash unleash-standalone.sh; do
     local script="$BATS_TEST_DIRNAME/../$entrypoint"
+    local definitions="$BATS_TEST_TMPDIR/functions"
+    sed '/^main "\$@"$/d' "$script" > "$definitions"
     run bash -u -c '
-      source <(sed '\''/^main "\$@"$/d'\'' "$1")
+      source "$1"
       DRY_RUN=true
       is_recovery() { return 0; }
       resolve_data_volume() { echo TARGET_WAS_ACCESSED; }
       dscl_node() { echo ACCOUNT_STATE_WAS_ACCESSED; return 1; }
       cmd_admin
-    ' "$script" "$script"
+    ' "$script" "$definitions"
     [ "$status" -eq 0 ]
     [[ "$output" == *"[DRY RUN] Would create a local admin user"* ]]
     [[ "$output" != *"ACCOUNT_STATE_WAS_ACCESSED"* ]]

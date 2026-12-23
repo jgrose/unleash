@@ -3,11 +3,13 @@
 suppress_fixture() {
   local script="$1" target="$2"
   local action="${3:-suppress_enrollment}" simulation="${4:-false}"
+  local definitions="$BATS_TEST_TMPDIR/functions"
+  sed '/^main "\$@"$/d' "$script" > "$definitions"
   run bash -u -c '
-    source <(sed '\''/^main "\$@"$/d'\'' "$1")
+    source "$1"
     DRY_RUN="$4"
     "$3" "$2"
-  ' "$script" "$script" "$target" "$action" "$simulation"
+  ' "$script" "$definitions" "$target" "$action" "$simulation"
   [ "$status" -eq 0 ]
 }
 

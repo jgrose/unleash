@@ -1,6 +1,10 @@
 MDM_BLOCKLIST="mdmenrollment.apple.com deviceenrollment.apple.com iprofiles.apple.com"
 
 install_selective_block() {
+  if [ "$DRY_RUN" = true ]; then
+    info "[DRY RUN] Would resolve MDM domains and install selective firewall rules."
+    return 0
+  fi
   local data_mount="$1"
   local root=""
   [ -n "$data_mount" ] && root="$data_mount"

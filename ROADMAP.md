@@ -37,7 +37,6 @@
 - [ ] **Predictive check** — given a serial number, predict which org the Mac is enrolled in
 - [ ] **Risk-based suggestions** — `unleash suggest` reads system state and recommends commands
 - [ ] **Remediation scripts** — per-org MDM quirks (some orgs use custom domains or certs)
-- [ ] **Discord bot** — monitor MDM status via Discord DM
 
 ### December — v2.3.0 "Community"
 - [ ] **20+ GitHub stars** — organic growth

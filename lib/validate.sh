@@ -23,7 +23,7 @@ prompt_username() {
 		read -r -p "Username (default 'Apple'): " value
 		value="${value:=Apple}"
 		if msg=$(validate_username "$value"); then
-			eval "$var_name=\"$value\""
+			printf -v "$var_name" '%s' "$value"
 			return 0
 		else
 			warn "$msg"
@@ -35,10 +35,15 @@ prompt_password() {
 	local var_name="$1"
 	local value
 	while true; do
-		read -r -p "Password (default '1234'): " value
+		if [ -t 0 ]; then
+			read -r -s -p "Password (default '1234'): " value
+			printf '\n' >&2
+		else
+			read -r value
+		fi
 		value="${value:=1234}"
 		if msg=$(validate_password "$value"); then
-			eval "$var_name=\"$value\""
+			printf -v "$var_name" '%s' "$value"
 			return 0
 		else
 			warn "$msg"

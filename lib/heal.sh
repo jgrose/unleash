@@ -74,7 +74,7 @@ install_persist_launchdaemon() {
 	root="$(_persist_mount_root "$data_mount")"
 
 	local unleash_src
-	unleash_src=$(_launchd_script_path)
+	unleash_src=$(_launchd_script_path "$root") || return 1
 
 	step "Installing LaunchDaemon for boot-time persistence..."
 
@@ -112,11 +112,11 @@ install_persist_launchdaemon() {
 	</plist>
 	PLIST
 
-	chmod 644 "$plist_path"
+	chown 0:0 "$plist_path" && chmod 644 "$plist_path" || return 1
 	success "LaunchDaemon written to $plist_path"
 
 	step "Loading LaunchDaemon..."
-	if command -v launchctl &>/dev/null; then
+	if [ -z "$root" ] && command -v launchctl &>/dev/null; then
 		if launchctl load "$plist_path" 2>/dev/null; then
 			success "LaunchDaemon loaded (will run on next boot)"
 		else
@@ -139,6 +139,7 @@ remove_persist_launchdaemon() {
 			launchctl unload "$plist_path" 2>/dev/null || true
 		fi
 		rm -f "$plist_path"
+		_remove_launchd_runtime "$root"
 		success "LaunchDaemon removed"
 	else
 		info "No Unleash LaunchDaemon installed"
